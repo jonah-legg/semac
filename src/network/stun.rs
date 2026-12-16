@@ -4,11 +4,14 @@
 // Further, find what type of NAT we are using
 use std::net::UdpSocket;
 use std::time::Duration;
+use rand::{Rng, seq::IteratorRandom};
 use bytecodec::{DecodeExt, EncodeExt};
 use stun_codec::rfc5389::attributes::{XorMappedAddress};
 use stun_codec::rfc5389::methods::BINDING;
 use stun_codec::rfc5389::Attribute;
 use stun_codec::{Message, MessageClass, MessageDecoder, MessageEncoder, TransactionId};
+
+const VALID_HOSTS: &str = include_str!("valid_hosts.txt");
 
 #[derive(Debug)]
 pub struct StunReport {
@@ -91,6 +94,19 @@ pub fn send_stun(stun_server: &str) -> StunReport {
     return StunReport::success(&mapped_addr_str, "No NAT Type");
 }
 
+pub fn get_stun_server() -> String {
+    return select_stun_server(&mut rand::rng());
+}
+
+fn select_stun_server<R: Rng>(rng: &mut R) -> String {
+    return VALID_HOSTS
+        .lines()
+        .map(str::trim)
+        .choose(rng)
+        .expect("A STUN server from the server list can not be read.")
+        .to_string();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,5 +115,10 @@ mod tests {
     fn test_send_stun() {
         let stun_result: StunReport = send_stun("stun.voipcheap.com:3478");
         println!("Mapped Address: {}\nNAT Behavior: {}\nResult: {}\nResult Description: {}", stun_result.mapped_addr, stun_result.nat_behavior, stun_result.result, stun_result.result_description);
+    }
+
+    #[test]
+    fn test_get_stun_server() {
+        println!("{}", get_stun_server());
     }
 }
