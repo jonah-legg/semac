@@ -1,17 +1,21 @@
-// What does STUN need to do?
-// We need to be able to check if it's up
-// Once it's valid, we need to be able to get back specific port information
-// Further, find what type of NAT we are using
 use std::net::UdpSocket;
 use std::time::Duration;
 use rand::{Rng, seq::IteratorRandom};
 use bytecodec::{DecodeExt, EncodeExt};
-use stun_codec::rfc5389::attributes::{XorMappedAddress};
+use stun_codec::define_attribute_enums;
+use stun_codec::rfc5389::attributes::XorMappedAddress;
+use stun_codec::rfc5780::attributes::OtherAddress;
 use stun_codec::rfc5389::methods::BINDING;
-use stun_codec::rfc5389::Attribute;
 use stun_codec::{Message, MessageClass, MessageDecoder, MessageEncoder, TransactionId};
 
 const VALID_HOSTS: &str = include_str!("valid_hosts.txt");
+
+define_attribute_enums!(
+    NatAttribute,
+    NatAttributeDecoder,
+    NatAttributeEncoder,
+    [XorMappedAddress, OtherAddress]
+);
 
 #[derive(Debug)]
 pub struct StunReport {
@@ -58,9 +62,9 @@ pub fn send_stun(stun_server: &str) -> StunReport {
     }
 
     let transaction_id = TransactionId::new(rand::random());
-    let request = Message::<Attribute>::new(MessageClass::Request, BINDING, transaction_id);
+    let request = Message::<NatAttribute>::new(MessageClass::Request, BINDING, transaction_id);
 
-    let bytes = match MessageEncoder::<Attribute>::new()
+    let bytes = match MessageEncoder::<NatAttribute>::new()
         .encode_into_bytes(request) {
             Ok(s) => s,
             Err(e) => return StunReport::failure(&format!("Unable to encode message: {e:?}")),
@@ -75,7 +79,7 @@ pub fn send_stun(stun_server: &str) -> StunReport {
         Ok(s) => s,
         Err(e) => return StunReport::failure(&format!("Unable to receive messages: {e:?}")),
     };
-    let response = match MessageDecoder::<Attribute>::new()
+    let response = match MessageDecoder::<NatAttribute>::new()
         .decode_from_bytes(&buf[..len]) {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => return StunReport::failure(&format!("Invalid STUN message {e:?}")),
