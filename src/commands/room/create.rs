@@ -1,3 +1,5 @@
+use semac::network::stun;
+
 pub fn run() {
-    println!("Creating room");
+    println!("{}", stun::get_stun_server());
 }
