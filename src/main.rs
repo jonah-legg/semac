@@ -3,16 +3,22 @@ mod cli;
 use clap::Parser;
 use cli::{CLI, Commands, RoomCommands};
 
+#[path = "commands/room/create.rs"]
+pub mod create;
+
+#[path = "commands/room/join.rs"]
+pub mod join;
+
 fn main() {
     let args = CLI::parse();
 
     match args.command {
         Commands::Room { action } => match action {
             RoomCommands::Create => {
-                println!("Creating room...");
+                create::run();
             }
             RoomCommands::Join { key } => {
-                println!("Joining room with key: {key}");
+                join::run(key);
             }
         },
     }
