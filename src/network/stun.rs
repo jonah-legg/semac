@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn test_send_stun() {
-        let stun_result: StunReport = send_stun("stun.voipcheap.com:3478");
+        let stun_result: StunReport = send_stun(&get_stun_server());
         println!("Mapped Address: {}\nNAT Behavior: {}\nResult: {}\nResult Description: {}", stun_result.mapped_addr, stun_result.nat_behavior, stun_result.result, stun_result.result_description);
     }
 
