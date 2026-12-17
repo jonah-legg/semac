@@ -47,5 +47,15 @@ pub fn run() -> io::Result<()>{
         ))
     }
 
+    // Generate public/private key pair dynamically
+
+    // base 64 the ip, port, public key into a "ticket"
+
+    // wait for other side to generate their ticket, make sure we're still hole-punching
+
+    // once we have ticket, put in ticket
+
+    // with communication, just yap like hello_world
+
     return Ok(());
 }
