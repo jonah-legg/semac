@@ -15,7 +15,10 @@ fn main() {
     match args.command {
         Commands::Room { action } => match action {
             RoomCommands::Create => {
-                create::run();
+                match create::run() {
+                    Ok(_) => (),
+                    Err(e) => eprintln!("{e:?}")
+                }
             }
             RoomCommands::Join { key } => {
                 join::run(key);

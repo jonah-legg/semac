@@ -1,3 +1,4 @@
+use std::fmt;
 use std::io::{self, Error};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
@@ -26,10 +27,10 @@ struct BindingResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StunReport {
-    mapped_addr: String,
-    nat_behavior: Option<NatMapping>,
-    result: bool,
-    result_description: String,
+    pub mapped_addr: String,
+    pub nat_behavior: Option<NatMapping>,
+    pub result: bool,
+    pub result_description: String,
 }
 
 impl StunReport {
@@ -52,12 +53,48 @@ impl StunReport {
     }
 }
 
+impl fmt::Display for StunReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.result {
+            match &self.nat_behavior {
+                Some(behavior) => write!(
+                    f,
+                    "STUN Report: {}\nMapped Address: {}\nNAT Behavior: {}",
+                    self.result_description, self.mapped_addr, behavior
+                ),
+                None => write!(
+                    f,
+                    "STUN Report: {}\nMapped Address: {}\nNAT Behavior: Unknown",
+                    self.result_description, self.mapped_addr
+                ),
+            }
+        } else {
+            write!(
+                f,
+                "STUN Report: Failed ({})",
+                self.result_description
+            )
+        }
+    }
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum NatMapping {
     NoNat,
     EndpointIndependent,
     AddressDependent,
     AddressAndPortDependent,
+}
+
+impl fmt::Display for NatMapping {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            NatMapping::NoNat => "No NAT (open internet)",
+            NatMapping::EndpointIndependent => "Endpoint-independent mapping",
+            NatMapping::AddressDependent => "Address-dependent mapping",
+            NatMapping::AddressAndPortDependent => "Address-and-port-dependent mapping (symmetric)",
+        })
+    }
 }
 
 pub fn get_stun_report(stun_server: &str) -> StunReport {
