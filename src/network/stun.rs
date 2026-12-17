@@ -1,5 +1,5 @@
 use std::io::{self, Error};
-use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 use rand::{Rng, seq::IteratorRandom};
 use bytecodec::{DecodeExt, EncodeExt};
@@ -42,10 +42,10 @@ impl StunReport {
         }
     }
 
-    fn success(mapped_addr: &str, nat_behavior: Option<NatMapping>) -> Self {
+    fn success(mapped_addr: &str, nat_behavior: NatMapping) -> Self {
         Self {
             mapped_addr: mapped_addr.into(),
-            nat_behavior,
+            nat_behavior: Some(nat_behavior),
             result: true,
             result_description: "Success".into(),
         }
@@ -60,19 +60,9 @@ pub enum NatMapping {
     AddressAndPortDependent,
 }
 
-pub fn send_stun(stun_server: &str) -> StunReport {
-    let socket = match UdpSocket::bind("0.0.0.0:0") {
-        Ok(s) => s,
-        Err(e) => return StunReport::failure(&format!("Unabled to bind to local port: {e:?}")),
-    };
-
-    let server = match resolve_ipv4(stun_server) {
-        Ok(s) => s,
-        Err(e) => return StunReport::failure(&e.to_string()),
-    };
-
-    match binding_request(&socket, server) {
-        Ok(s) => StunReport::success(&s.mapped.to_string(), None),
+pub fn get_stun_report(stun_server: &str) -> StunReport {
+    match run_mapping_tests(stun_server) {
+        Ok((mapped, nat)) => StunReport::success(&mapped.to_string(), nat),
         Err(e) => StunReport::failure(&e.to_string())
     }
 }
@@ -88,6 +78,97 @@ fn select_stun_server<R: Rng>(rng: &mut R) -> String {
         .choose(rng)
         .expect("A STUN server from the server list can not be read.")
         .to_string();
+}
+
+fn run_mapping_tests(stun_server: &str) -> io::Result<(SocketAddr, NatMapping)> {
+    let socket = match UdpSocket::bind("0.0.0.0:0") {
+        Ok(s) => s,
+        Err(e) => {
+            return Err(Error::new(
+                e.kind(),
+                format!("Unable to bind to local port: {e:?}"),
+            ))
+        }
+    };
+
+    let local_port = match socket.local_addr() {
+        Ok(s) => s.port(),
+        Err(e) => {
+            return Err(Error::new(
+                e.kind(),
+                format!("Unable to obtain local address from socket: {e:?}"),
+            ))
+        }
+    };
+
+    let primary = resolve_ipv4(stun_server)?;
+
+    // Test 1: plain binding request to server's primary address
+    let t1 = binding_request(&socket, primary)?;
+    if t1.mapped.ip() == local_ip(primary)? && t1.mapped.port() == local_port {
+        return Ok((t1.mapped, NatMapping::NoNat));
+    }
+
+    let other = t1.other.ok_or_else(|| {
+        Error::new(
+            io::ErrorKind::Unsupported,
+            format!("{stun_server} does not support RFC 5780"),
+        )
+    })?;
+
+    if other.ip() == primary.ip() {
+        return Err(Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{stun_server} reported an OTHER-ADDRESS with the same IP as its primary address"),
+        ));
+    }
+
+    // Test 2: The server's other IP, but primary port.
+    let t2 = binding_request(&socket, SocketAddr::new(other.ip(), primary.port()))?;
+    if t2.mapped == t1.mapped {
+        return Ok((t1.mapped, NatMapping::EndpointIndependent));
+    }
+
+    // Test 3: The server's other IP and other por.
+    let t3 = binding_request(&socket, other)?;
+    let nat = if t3.mapped == t2.mapped {
+        NatMapping::AddressDependent
+    } else {
+        NatMapping::AddressAndPortDependent
+    };
+    return Ok((t1.mapped, nat));
+}
+
+fn local_ip(dest: SocketAddr) -> io::Result<IpAddr> {
+    let socket = match UdpSocket::bind("0.0.0.0:0") {
+        Ok(s) => s,
+        Err(e) => {
+            return Err(Error::new(
+                e.kind(),
+                format!("Unable to bind to local port: {e:?}"),
+            ))
+        }
+    };
+
+    match socket.connect(dest) {
+        Ok(_) => (),
+        Err(e) => {
+            return Err(Error::new(
+                e.kind(),
+                format!("Unable to connect to destination: {e:?}"),
+            ))
+        }
+    }
+
+    match socket.local_addr() {
+        Ok(s) => Ok(s.ip()),
+        Err(e) => {
+            return Err(Error::new(
+                e.kind(),
+                format!("Unable to obtain local address from socket: {e:?}"),
+            ))
+        }
+    }
 }
 
 fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingResponse> {
@@ -183,8 +264,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_send_stun() {
-        let stun_result: StunReport = send_stun(&get_stun_server());
+    fn test_get_stun_report() {
+        let stun_result: StunReport = get_stun_report(&get_stun_server());
         println!("Mapped Address: {}\nNAT Behavior: {:?}\nResult: {}\nResult Description: {}", stun_result.mapped_addr, stun_result.nat_behavior, stun_result.result, stun_result.result_description);
     }
 
