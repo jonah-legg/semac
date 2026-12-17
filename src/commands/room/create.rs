@@ -1,6 +1,7 @@
 use std::io;
 use std::io::Error;
 use semac::network::stun;
+use semac::network::stun::NatMapping;
 
 pub fn run() -> io::Result<()>{
     let server = stun::get_stun_server();
@@ -14,6 +15,25 @@ pub fn run() -> io::Result<()>{
                 "Could not acquire result of STUN server"
             ))
         }
+    }
+
+    let nat_behavior = match stun_report.nat_behavior {
+        Some(s) => s,
+        None => {
+            return Err(Error::new(
+                io::ErrorKind::ConnectionRefused,
+                "Could not acquire NAT behavior from STUN server"
+            ))
+        }
+    };
+
+    if nat_behavior == NatMapping::AddressAndPortDependent || nat_behavior == NatMapping::AddressDependent {
+        return Err(Error::new(
+            io::ErrorKind::Unsupported,
+            "This application has detected your network uses Symmetric NAT, \
+            which is not supported in this application. Please change this \
+            through your router settings."
+        ))
     }
 
     return Ok(());
