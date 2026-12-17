@@ -27,7 +27,7 @@ struct BindingResponse {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StunReport {
-    pub mapped_addr: String,
+    pub mapped_socket: Option<SocketAddr>,
     pub nat_behavior: Option<NatMapping>,
     pub result: bool,
     pub result_description: String,
@@ -36,16 +36,16 @@ pub struct StunReport {
 impl StunReport {
     fn failure(error_desc: &str) -> Self {
         Self {
-            mapped_addr: "Failure".into(),
+            mapped_socket: None,
             nat_behavior: None,
             result: false,
             result_description: error_desc.into(),
         }
     }
 
-    fn success(mapped_addr: &str, nat_behavior: NatMapping) -> Self {
+    fn success(mapped_socket: SocketAddr, nat_behavior: NatMapping) -> Self {
         Self {
-            mapped_addr: mapped_addr.into(),
+            mapped_socket: Some(mapped_socket),
             nat_behavior: Some(nat_behavior),
             result: true,
             result_description: "Success".into(),
@@ -55,25 +55,18 @@ impl StunReport {
 
 impl fmt::Display for StunReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.result {
-            match &self.nat_behavior {
-                Some(behavior) => write!(
-                    f,
-                    "STUN Report: {}\nMapped Address: {}\nNAT Behavior: {}",
-                    self.result_description, self.mapped_addr, behavior
-                ),
-                None => write!(
-                    f,
-                    "STUN Report: {}\nMapped Address: {}\nNAT Behavior: Unknown",
-                    self.result_description, self.mapped_addr
-                ),
-            }
-        } else {
-            write!(
-                f,
-                "STUN Report: Failed ({})",
-                self.result_description
-            )
+        if !self.result {
+            return write!(f, "STUN Report: Failed ({})", self.result_description);
+        }
+
+        write!(f, "STUN Report: {}", self.result_description)?;
+        match self.mapped_socket {
+            Some(socket) => write!(f, "\nMapped Address: {socket}")?,
+            None => write!(f, "\nMapped Address: Unknown")?,
+        }
+        match self.nat_behavior {
+            Some(nat) => write!(f, "\nNAT Behavior: {nat}"),
+            None => write!(f, "\nNAT Behavior: Unknown"),
         }
     }
 }
@@ -99,7 +92,7 @@ impl fmt::Display for NatMapping {
 
 pub fn get_stun_report(stun_server: &str) -> StunReport {
     match run_mapping_tests(stun_server) {
-        Ok((mapped, nat)) => StunReport::success(&mapped.to_string(), nat),
+        Ok((mapped, nat)) => StunReport::success(mapped, nat),
         Err(e) => StunReport::failure(&e.to_string())
     }
 }
@@ -305,5 +298,9 @@ mod tests {
     fn test_get_stun_report() {
         let stun_result: StunReport = get_stun_report(&get_stun_server());
         println!("{stun_result}");
+
+        let socket = stun_result.mapped_socket.expect("STUN server returned no mapped address.");
+        assert!(!socket.ip().is_unspecified());
+        assert_ne!(socket.port(), 0);
     }
 }
