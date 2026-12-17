@@ -1,5 +1,6 @@
-use std::net::UdpSocket;
-use std::time::Duration;
+use std::io::{self, Error};
+use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::time::{Duration, Instant};
 use rand::{Rng, seq::IteratorRandom};
 use bytecodec::{DecodeExt, EncodeExt};
 use stun_codec::define_attribute_enums;
@@ -16,6 +17,11 @@ define_attribute_enums!(
     NatAttributeEncoder,
     [XorMappedAddress, OtherAddress]
 );
+
+struct BindingResponse {
+    mapped: SocketAddr,
+    other: Option<SocketAddr>,
+}
 
 #[derive(Debug)]
 pub struct StunReport {
@@ -51,51 +57,15 @@ pub fn send_stun(stun_server: &str) -> StunReport {
         Err(e) => return StunReport::failure(&format!("Unabled to bind to local port: {e:?}")),
     };
 
-    match socket.connect(stun_server) {
-        Ok(_) => (),
-        Err(e) => return StunReport::failure(&format!("Unable to connect to STUN server: {e:?}")),
-    }
-
-    match socket.set_read_timeout(Some(Duration::from_secs(3))) {
-        Ok(_) => (),
-        Err(e) => return StunReport::failure(&format!("Unable to set read timeout on socket: {e:?}")),
-    }
-
-    let transaction_id = TransactionId::new(rand::random());
-    let request = Message::<NatAttribute>::new(MessageClass::Request, BINDING, transaction_id);
-
-    let bytes = match MessageEncoder::<NatAttribute>::new()
-        .encode_into_bytes(request) {
-            Ok(s) => s,
-            Err(e) => return StunReport::failure(&format!("Unable to encode message: {e:?}")),
-        };
-    match socket.send(&bytes) {
-        Ok(_) => (),
-        Err(e) => return StunReport::failure(&format!("Unable to send bytes on socket: {e:?}")),
-    }
-
-    let mut buf = [0u8; 1024];
-    let len = match socket.recv(&mut buf) {
+    let server = match resolve_ipv4(stun_server) {
         Ok(s) => s,
-        Err(e) => return StunReport::failure(&format!("Unable to receive messages: {e:?}")),
+        Err(e) => return StunReport::failure(&e.to_string()),
     };
-    let response = match MessageDecoder::<NatAttribute>::new()
-        .decode_from_bytes(&buf[..len]) {
-            Ok(Ok(s)) => s,
-            Ok(Err(e)) => return StunReport::failure(&format!("Invalid STUN message {e:?}")),
-            Err(e) => return StunReport::failure(&format!("Unable to decode bytes: {e:?}")),
-        };
 
-    if response.transaction_id() != transaction_id {
-        return StunReport::failure("Transaction IDs do not match between message and response.");
+    match binding_request(&socket, server) {
+        Ok(s) => StunReport::success(&s.mapped.to_string(), "No NAT Type"),
+        Err(e) => StunReport::failure(&e.to_string())
     }
-
-    let mapped_addr_str: String = match response.get_attribute::<XorMappedAddress>() {
-        Some(s) => s.address().to_string(),
-        None => return StunReport::failure("Server response does not have the XorMappedAddress attribute."),
-    };
-
-    return StunReport::success(&mapped_addr_str, "No NAT Type");
 }
 
 pub fn get_stun_server() -> String {
@@ -111,6 +81,94 @@ fn select_stun_server<R: Rng>(rng: &mut R) -> String {
         .to_string();
 }
 
+fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingResponse> {
+    let transaction_id = TransactionId::new(rand::random());
+    let request = Message::<NatAttribute>::new(MessageClass::Request, BINDING, transaction_id);
+
+    let bytes = match MessageEncoder::<NatAttribute>::new()
+        .encode_into_bytes(request) {
+            Ok(s) => s,
+            Err(e) => {
+                return Err(Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("Unable to encode message: {e:?}"),
+                ))
+            }
+        };
+
+    match socket.send_to(&bytes, dest) {
+        Ok(_) => (),
+        Err(e) => {
+            return Err(Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Unable to send bytes on socket: {e:?}"),
+            ))
+        }
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut buf = [0u8; 1024];
+    
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Error::new(
+                io::ErrorKind::TimedOut,
+                format!("Timeout reached by {dest}"),
+            ))
+        }
+
+        match socket.set_read_timeout(Some(remaining)) {
+            Ok(_) => (),
+            Err(e) => {
+                return Err(Error::new(
+                    e.kind(),
+                    format!("Unable to set read timeout on socket: {e:?}"),
+                ))
+            }
+        }
+
+        let (len, _from) = match socket.recv_from(&mut buf) {
+            Ok(s) => s,
+            Err(e) => {
+                return Err(Error::new(
+                    e.kind(),
+                    format!("No response from {dest}: {e:?}"),
+                ))
+            }
+        };
+
+        let Ok(Ok(response)) = MessageDecoder::<NatAttribute>::new()
+            .decode_from_bytes(&buf[..len]) else {
+                continue;
+            };
+        if response.transaction_id() != transaction_id {
+            continue;
+        }
+
+        let mapped = match response.get_attribute::<XorMappedAddress>() {
+            Some(s) => s.address(),
+            None => {
+                return Err(Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("Server response does not have the XorMappedAddress attribute."),
+                ))
+            }
+        };
+
+        let other = response.get_attribute::<OtherAddress>().map(|a| a.address());
+        return Ok(BindingResponse { mapped, other });
+    }
+}
+
+fn resolve_ipv4(server: &str) -> io::Result<SocketAddr> {
+    match server.to_socket_addrs() {
+        Ok(mut s) => s.find(|addr| addr.is_ipv4())
+                        .ok_or_else(|| io::Error::new(io::ErrorKind::AddrNotAvailable, "No IPv4 address found.")),
+        Err(e) => Err(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +177,14 @@ mod tests {
     fn test_send_stun() {
         let stun_result: StunReport = send_stun(&get_stun_server());
         println!("Mapped Address: {}\nNAT Behavior: {}\nResult: {}\nResult Description: {}", stun_result.mapped_addr, stun_result.nat_behavior, stun_result.result, stun_result.result_description);
+    }
+
+    #[test]
+    fn test_binding_request() {
+        let server = get_stun_server();
+        let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
+        let r = binding_request(&socket, resolve_ipv4(&server).unwrap()).unwrap();
+        println!("Server: {server}\nMapped: {}\nOther address: {:?}", r.mapped, r.other);
     }
 
     #[test]
