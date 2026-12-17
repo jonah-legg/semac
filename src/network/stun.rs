@@ -18,15 +18,16 @@ define_attribute_enums!(
     [XorMappedAddress, OtherAddress]
 );
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 struct BindingResponse {
     mapped: SocketAddr,
     other: Option<SocketAddr>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StunReport {
     mapped_addr: String,
-    nat_behavior: String,
+    nat_behavior: Option<NatMapping>,
     result: bool,
     result_description: String,
 }
@@ -35,20 +36,28 @@ impl StunReport {
     fn failure(error_desc: &str) -> Self {
         Self {
             mapped_addr: "Failure".into(),
-            nat_behavior: "Failure".into(),
+            nat_behavior: None,
             result: false,
             result_description: error_desc.into(),
         }
     }
 
-    fn success(mapped_addr: &str, nat_behavior: &str) -> Self {
+    fn success(mapped_addr: &str, nat_behavior: Option<NatMapping>) -> Self {
         Self {
             mapped_addr: mapped_addr.into(),
-            nat_behavior: nat_behavior.into(),
+            nat_behavior,
             result: true,
             result_description: "Success".into(),
         }
     }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum NatMapping {
+    NoNat,
+    EndpointIndependent,
+    AddressDependent,
+    AddressAndPortDependent,
 }
 
 pub fn send_stun(stun_server: &str) -> StunReport {
@@ -63,7 +72,7 @@ pub fn send_stun(stun_server: &str) -> StunReport {
     };
 
     match binding_request(&socket, server) {
-        Ok(s) => StunReport::success(&s.mapped.to_string(), "No NAT Type"),
+        Ok(s) => StunReport::success(&s.mapped.to_string(), None),
         Err(e) => StunReport::failure(&e.to_string())
     }
 }
@@ -100,7 +109,7 @@ fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingRe
         Ok(_) => (),
         Err(e) => {
             return Err(Error::new(
-                io::ErrorKind::InvalidData,
+                e.kind(),
                 format!("Unable to send bytes on socket: {e:?}"),
             ))
         }
@@ -176,7 +185,7 @@ mod tests {
     #[test]
     fn test_send_stun() {
         let stun_result: StunReport = send_stun(&get_stun_server());
-        println!("Mapped Address: {}\nNAT Behavior: {}\nResult: {}\nResult Description: {}", stun_result.mapped_addr, stun_result.nat_behavior, stun_result.result, stun_result.result_description);
+        println!("Mapped Address: {}\nNAT Behavior: {:?}\nResult: {}\nResult Description: {}", stun_result.mapped_addr, stun_result.nat_behavior, stun_result.result, stun_result.result_description);
     }
 
     #[test]
