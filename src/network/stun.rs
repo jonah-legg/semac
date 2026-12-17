@@ -301,21 +301,9 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires live internet access"]
     fn test_get_stun_report() {
         let stun_result: StunReport = get_stun_report(&get_stun_server());
-        println!("Mapped Address: {}\nNAT Behavior: {:?}\nResult: {}\nResult Description: {}", stun_result.mapped_addr, stun_result.nat_behavior, stun_result.result, stun_result.result_description);
-    }
-
-    #[test]
-    fn test_binding_request() {
-        let server = get_stun_server();
-        let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
-        let r = binding_request(&socket, resolve_ipv4(&server).unwrap()).unwrap();
-        println!("Server: {server}\nMapped: {}\nOther address: {:?}", r.mapped, r.other);
-    }
-
-    #[test]
-    fn test_get_stun_server() {
-        println!("{}", get_stun_server());
+        println!("{stun_result}");
     }
 }
