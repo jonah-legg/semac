@@ -90,8 +90,8 @@ impl fmt::Display for NatMapping {
     }
 }
 
-pub fn get_stun_report(stun_server: &str) -> StunReport {
-    match run_mapping_tests(stun_server) {
+pub fn get_stun_report(socket: &UdpSocket, stun_server: &str) -> StunReport {
+    match run_mapping_tests(socket, stun_server) {
         Ok((mapped, nat)) => StunReport::success(mapped, nat),
         Err(e) => StunReport::failure(&e.to_string())
     }
@@ -110,23 +110,13 @@ fn select_stun_server<R: Rng>(rng: &mut R) -> String {
         .to_string();
 }
 
-fn run_mapping_tests(stun_server: &str) -> io::Result<(SocketAddr, NatMapping)> {
-    let socket = match UdpSocket::bind("0.0.0.0:0") {
-        Ok(s) => s,
-        Err(e) => {
-            return Err(Error::new(
-                e.kind(),
-                format!("Unable to bind to local port: {e:?}"),
-            ))
-        }
-    };
-
+fn run_mapping_tests(socket: &UdpSocket, stun_server: &str) -> io::Result<(SocketAddr, NatMapping)> {
     let local_port = match socket.local_addr() {
         Ok(s) => s.port(),
         Err(e) => {
             return Err(Error::new(
                 e.kind(),
-                format!("Unable to obtain local address from socket: {e:?}"),
+                format!("Unable to obtain local address from socket: {e}"),
             ))
         }
     };
@@ -134,7 +124,7 @@ fn run_mapping_tests(stun_server: &str) -> io::Result<(SocketAddr, NatMapping)> 
     let primary = resolve_ipv4(stun_server)?;
 
     // Test 1: plain binding request to server's primary address
-    let t1 = binding_request(&socket, primary)?;
+    let t1 = binding_request(socket, primary)?;
     if t1.mapped.ip() == local_ip(primary)? && t1.mapped.port() == local_port {
         return Ok((t1.mapped, NatMapping::NoNat));
     }
@@ -154,13 +144,13 @@ fn run_mapping_tests(stun_server: &str) -> io::Result<(SocketAddr, NatMapping)> 
     }
 
     // Test 2: The server's other IP, but primary port.
-    let t2 = binding_request(&socket, SocketAddr::new(other.ip(), primary.port()))?;
+    let t2 = binding_request(socket, SocketAddr::new(other.ip(), primary.port()))?;
     if t2.mapped == t1.mapped {
         return Ok((t1.mapped, NatMapping::EndpointIndependent));
     }
 
-    // Test 3: The server's other IP and other por.
-    let t3 = binding_request(&socket, other)?;
+    // Test 3: The server's other IP and other port.
+    let t3 = binding_request(socket, other)?;
     let nat = if t3.mapped == t2.mapped {
         NatMapping::AddressDependent
     } else {
@@ -175,7 +165,7 @@ fn local_ip(dest: SocketAddr) -> io::Result<IpAddr> {
         Err(e) => {
             return Err(Error::new(
                 e.kind(),
-                format!("Unable to bind to local port: {e:?}"),
+                format!("Unable to bind to local port: {e}"),
             ))
         }
     };
@@ -185,7 +175,7 @@ fn local_ip(dest: SocketAddr) -> io::Result<IpAddr> {
         Err(e) => {
             return Err(Error::new(
                 e.kind(),
-                format!("Unable to connect to destination: {e:?}"),
+                format!("Unable to connect to destination: {e}"),
             ))
         }
     }
@@ -195,7 +185,7 @@ fn local_ip(dest: SocketAddr) -> io::Result<IpAddr> {
         Err(e) => {
             return Err(Error::new(
                 e.kind(),
-                format!("Unable to obtain local address from socket: {e:?}"),
+                format!("Unable to obtain local address from socket: {e}"),
             ))
         }
     }
@@ -211,7 +201,7 @@ fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingRe
             Err(e) => {
                 return Err(Error::new(
                     io::ErrorKind::InvalidData,
-                    format!("Unable to encode message: {e:?}"),
+                    format!("Unable to encode message: {e}"),
                 ))
             }
         };
@@ -221,7 +211,7 @@ fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingRe
         Err(e) => {
             return Err(Error::new(
                 e.kind(),
-                format!("Unable to send bytes on socket: {e:?}"),
+                format!("Unable to send bytes on socket: {e}"),
             ))
         }
     }
@@ -243,7 +233,7 @@ fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingRe
             Err(e) => {
                 return Err(Error::new(
                     e.kind(),
-                    format!("Unable to set read timeout on socket: {e:?}"),
+                    format!("Unable to set read timeout on socket: {e}"),
                 ))
             }
         }
@@ -253,7 +243,7 @@ fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingRe
             Err(e) => {
                 return Err(Error::new(
                     e.kind(),
-                    format!("No response from {dest}: {e:?}"),
+                    format!("No response from {dest}: {e}"),
                 ))
             }
         };
@@ -271,7 +261,7 @@ fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingRe
             None => {
                 return Err(Error::new(
                     io::ErrorKind::NotFound,
-                    format!("Server response does not have the XorMappedAddress attribute."),
+                    "Server response does not have the XorMappedAddress attribute.",
                 ))
             }
         };
@@ -296,11 +286,12 @@ mod tests {
     #[test]
     #[ignore = "requires live internet access"]
     fn test_get_stun_report() {
-        let stun_result: StunReport = get_stun_report(&get_stun_server());
+        let socket = UdpSocket::bind("0.0.0.0:0").expect("Unable to bind to local port");
+        let stun_result: StunReport = get_stun_report(&socket, &get_stun_server());
         println!("{stun_result}");
 
-        let socket = stun_result.mapped_socket.expect("STUN server returned no mapped address.");
-        assert!(!socket.ip().is_unspecified());
-        assert_ne!(socket.port(), 0);
+        let mapped_socket = stun_result.mapped_socket.expect("STUN server returned no mapped address.");
+        assert!(!mapped_socket.ip().is_unspecified());
+        assert_ne!(mapped_socket.port(), 0);
     }
 }

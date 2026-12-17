@@ -1,18 +1,29 @@
 use std::io;
 use std::io::Error;
+use std::net::UdpSocket;
 use semac::network::stun;
 use semac::network::stun::NatMapping;
 
 pub fn run() -> io::Result<()>{
     let server = stun::get_stun_server();
-    let stun_report = stun::get_stun_report(&server);
+    let socket = match UdpSocket::bind("0.0.0.0:0") {
+        Ok(s) => s,
+        Err(e) => {
+            return Err(Error::new(
+                e.kind(),
+                format!("Unable to bind to local port: {e}"),
+            ))
+        }
+    };
+    
+    let stun_report = stun::get_stun_report(&socket, &server);
 
     match stun_report.result {
         true => println!("{stun_report}"),
         false => {
             return Err(Error::new(
                 io::ErrorKind::ConnectionRefused,
-                "Could not acquire result of STUN server"
+                format!("Could not acquire result of STUN server: {}", stun_report.result_description),
             ))
         }
     }

@@ -17,7 +17,7 @@ fn main() {
             RoomCommands::Create => {
                 match create::run() {
                     Ok(_) => (),
-                    Err(e) => eprintln!("{e:?}")
+                    Err(e) => eprintln!("{e}")
                 }
             }
             RoomCommands::Join { key } => {
