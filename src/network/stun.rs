@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use rand::{Rng, seq::IteratorRandom};
 use bytecodec::{DecodeExt, EncodeExt};
 use stun_codec::define_attribute_enums;
-use stun_codec::rfc5389::attributes::XorMappedAddress;
+use stun_codec::rfc5389::attributes::{ErrorCode, XorMappedAddress};
 use stun_codec::rfc5780::attributes::OtherAddress;
 use stun_codec::rfc5389::methods::BINDING;
 use stun_codec::{Message, MessageClass, MessageDecoder, MessageEncoder, TransactionId};
@@ -16,7 +16,7 @@ define_attribute_enums!(
     NatAttribute,
     NatAttributeDecoder,
     NatAttributeEncoder,
-    [XorMappedAddress, OtherAddress]
+    [XorMappedAddress, OtherAddress, ErrorCode]
 );
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -254,6 +254,22 @@ fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingRe
             };
         if response.transaction_id() != transaction_id {
             continue;
+        }
+
+        match response.class() {
+            MessageClass::SuccessResponse => (),
+            MessageClass::ErrorResponse => {
+                let reason = match response.get_attribute::<ErrorCode>() {
+                    Some(e) => format!("{} {}", e.code(), e.reason_phrase()
+                        .trim_end_matches('\0')),
+                    None => "No error code given".to_string(),
+                };
+                return Err(Error::new(
+                    io::ErrorKind::Other,
+                    format!("{dest} rejected the binding request: {reason}"),
+                ))
+            }
+            _ => continue,
         }
 
         let mapped = match response.get_attribute::<XorMappedAddress>() {
