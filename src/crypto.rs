@@ -13,8 +13,11 @@ impl Identity {
         Ok(Self { keypair })
     }
 
-    pub fn public_key(&self) -> &[u8] {
-        &self.keypair.public
+    pub fn public_key(&self) -> [u8; 32] {
+        self.keypair.public
+            .clone()
+            .try_into()
+            .expect("public key is 32 bytes")
     }
 }
 
