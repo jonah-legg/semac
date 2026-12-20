@@ -23,7 +23,7 @@ pub fn handshake(local: &Identity,
     initiator: bool,
 ) -> Result<HandshakeState, snow::Error> {
     let builder = Builder::new(NOISE_PARAMS.parse()?)
-        .local_private_key(&local.keypair.private)
+        .local_private_key(&local.keypair.private)?
         .remote_public_key(remote_public_key)?;
     
     if initiator {
