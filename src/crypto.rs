@@ -9,7 +9,7 @@ pub struct Identity {
 
 impl Identity {
     pub fn generate() -> Result<Self, snow::Error> {
-        let keypair = Builder::new(NOISE_PARAMS.parse()?).generate_keypair()?;
+        let keypair = Builder::new(params()).generate_keypair()?;
         Ok(Self { keypair })
     }
 
@@ -31,4 +31,16 @@ pub fn handshake(local: &Identity,
     } else {
         builder.build_responder()
     }
+}
+
+fn params() -> snow::params::NoiseParams {
+    NOISE_PARAMS.parse().expect("NOISE_PARAMS is a valid Noise pattern")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn params_parse() { params(); }
 }
