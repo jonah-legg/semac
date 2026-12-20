@@ -847,6 +847,7 @@ name = "semac"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "blake2",
  "bytecodec",
  "clap",
  "rand",
