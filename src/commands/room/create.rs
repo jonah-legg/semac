@@ -3,42 +3,30 @@ use std::io::Error;
 use std::net::UdpSocket;
 use semac::network::stun;
 use semac::network::stun::NatMapping;
+use semac::crypto;
+
 
 pub fn run() -> io::Result<()>{
     let server = stun::get_stun_server();
-    let socket = match UdpSocket::bind("0.0.0.0:0") {
-        Ok(s) => s,
-        Err(e) => {
-            return Err(Error::new(
-                e.kind(),
-                format!("Unable to bind to local port: {e}"),
-            ))
-        }
-    };
+    let socket = UdpSocket::bind("0.0.0.0:0")
+        .map_err(|e| Error::new(e.kind(), format!("Unable to bind to local port: {e}")))?;
     
+    // Get STUN server response and check NAT behavior
     let stun_report = stun::get_stun_report(&socket, &server);
 
-    match stun_report.result {
-        true => println!("{stun_report}"),
-        false => {
-            return Err(Error::new(
+    if !stun_report.result {
+        return Err(Error::new(
                 io::ErrorKind::ConnectionRefused,
                 format!("Could not acquire result of STUN server: {}", stun_report.result_description),
             ))
-        }
+    } else {
+        println!("{}", stun_report);
     }
 
-    let nat_behavior = match stun_report.nat_behavior {
-        Some(s) => s,
-        None => {
-            return Err(Error::new(
-                io::ErrorKind::ConnectionRefused,
-                "Could not acquire NAT behavior from STUN server"
-            ))
-        }
-    };
+    let nat_behavior = stun_report.nat_behavior
+        .ok_or_else(|| Error::other("Could not acquire NAT behavior from STUN server"))?;
 
-    if nat_behavior == NatMapping::AddressAndPortDependent || nat_behavior == NatMapping::AddressDependent {
+    if matches!(nat_behavior, NatMapping::AddressAndPortDependent | NatMapping::AddressDependent) {
         return Err(Error::new(
             io::ErrorKind::Unsupported,
             "This application has detected your network uses Symmetric NAT, \
@@ -48,6 +36,8 @@ pub fn run() -> io::Result<()>{
     }
 
     // Generate public/private key pair dynamically
+    let local_identity = crypto::Identity::generate()
+        .map_err(|e| Error::other(format!("Failed to generate local identity: {e}")))?;
 
     // base 64 the ip, port, public key into a "ticket"
 
