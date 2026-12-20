@@ -1,7 +1,7 @@
 mod cli;
 
 use clap::Parser;
-use cli::{CLI, Commands, RoomCommands};
+use cli::{Cli, Commands, RoomCommands};
 
 #[path = "commands/room/create.rs"]
 pub mod create;
@@ -10,7 +10,7 @@ pub mod create;
 pub mod join;
 
 fn main() {
-    let args = CLI::parse();
+    let args = Cli::parse();
 
     match args.command {
         Commands::Room { action } => match action {

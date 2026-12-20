@@ -57,5 +57,5 @@ pub fn run() -> io::Result<()>{
 
     // with communication, just yap like hello_world
 
-    return Ok(());
+    Ok(())
 }

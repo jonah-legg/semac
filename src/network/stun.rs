@@ -98,16 +98,16 @@ pub fn get_stun_report(socket: &UdpSocket, stun_server: &str) -> StunReport {
 }
 
 pub fn get_stun_server() -> String {
-    return select_stun_server(&mut rand::rng());
+    select_stun_server(&mut rand::rng())
 }
 
 fn select_stun_server<R: Rng>(rng: &mut R) -> String {
-    return VALID_HOSTS
+    VALID_HOSTS
         .lines()
         .map(str::trim)
         .choose(rng)
         .expect("A STUN server from the server list can not be read.")
-        .to_string();
+        .to_string()
 }
 
 fn run_mapping_tests(socket: &UdpSocket, stun_server: &str) -> io::Result<(SocketAddr, NatMapping)> {
@@ -156,7 +156,7 @@ fn run_mapping_tests(socket: &UdpSocket, stun_server: &str) -> io::Result<(Socke
     } else {
         NatMapping::AddressAndPortDependent
     };
-    return Ok((t1.mapped, nat));
+    Ok((t1.mapped, nat))
 }
 
 fn local_ip(dest: SocketAddr) -> io::Result<IpAddr> {
@@ -183,7 +183,7 @@ fn local_ip(dest: SocketAddr) -> io::Result<IpAddr> {
     match socket.local_addr() {
         Ok(s) => Ok(s.ip()),
         Err(e) => {
-            return Err(Error::new(
+            Err(Error::new(
                 e.kind(),
                 format!("Unable to obtain local address from socket: {e}"),
             ))
@@ -264,8 +264,7 @@ fn binding_request(socket: &UdpSocket, dest: SocketAddr) -> io::Result<BindingRe
                         .trim_end_matches('\0')),
                     None => "No error code given".to_string(),
                 };
-                return Err(Error::new(
-                    io::ErrorKind::Other,
+                return Err(Error::other(
                     format!("{dest} rejected the binding request: {reason}"),
                 ))
             }
