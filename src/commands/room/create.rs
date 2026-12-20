@@ -50,11 +50,10 @@ pub fn run() -> io::Result<()>{
             "IPv6 mapped addresses are not supported yet."
         ))
     };
-    let public_key = local_identity.public_key();
 
     let ticket = Ticket {
-        addr: addr,
-        public_key: public_key,
+        addr,
+        fingerprint: local_identity.fingerprint(),
     };
 
     println!("Your ticket: {}", ticket);

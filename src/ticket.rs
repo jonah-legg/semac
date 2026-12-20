@@ -1,15 +1,15 @@
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::str::FromStr;
+use crate::crypto::{Fingerprint, FINGERPRINT_SIZE};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
-const KEY_SIZE: usize = 32;
-const TICKET_SIZE: usize = 4 + 2 + KEY_SIZE; // ip (4 bytes) + port (2 bytes) + public key (32 bytes)
+const TICKET_SIZE: usize = 4 + 2 + FINGERPRINT_SIZE; // ip (4 bytes) + port (2 bytes) + fingerprint (10 bytes)
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ticket {
     pub addr: SocketAddrV4,
-    pub public_key: [u8; KEY_SIZE],
+    pub fingerprint: Fingerprint,
 }
 
 impl fmt::Display for Ticket {
@@ -17,7 +17,7 @@ impl fmt::Display for Ticket {
         let mut bytes = Vec::with_capacity(TICKET_SIZE);
         bytes.extend_from_slice(&self.addr.ip().octets());
         bytes.extend_from_slice(&self.addr.port().to_be_bytes());
-        bytes.extend_from_slice(&self.public_key);
+        bytes.extend_from_slice(&self.fingerprint);
         f.write_str(&URL_SAFE_NO_PAD.encode(bytes))
     }
 }
@@ -29,10 +29,10 @@ impl FromStr for Ticket {
         if bytes.len() != TICKET_SIZE {
             return Err(TicketError::WrongLength(bytes.len()));
         }
-        let ip = Ipv4Addr::new(bytes[1], bytes[2], bytes[3], bytes[4]);
-        let port = u16::from_be_bytes([bytes[5], bytes[6]]);
-        let public_key = bytes[7..].try_into().expect("length checked above");
-        Ok(Ticket { addr: SocketAddrV4::new(ip, port), public_key })
+        let ip = Ipv4Addr::new(bytes[0], bytes[1], bytes[2], bytes[3]);
+        let port = u16::from_be_bytes([bytes[4], bytes[5]]);
+        let fingerprint = bytes[6..].try_into().expect("length checked above");
+        Ok(Ticket { addr: SocketAddrV4::new(ip, port), fingerprint })
     }
 }
 
