@@ -52,3 +52,22 @@ impl fmt::Display for TicketError {
 }
 
 impl std::error::Error for TicketError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let t = Ticket { addr: "203.0.113.7:51234".parse().unwrap(), fingerprint: [7; FINGERPRINT_SIZE] };
+        let s = t.to_string();
+        assert_eq!(s.len(), 22);
+        assert_eq!(s.parse::<Ticket>().unwrap(), t);
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        assert!(matches!("not base64!".parse::<Ticket>(), Err(TicketError::NotBase64)));
+        assert!(matches!("abcd".parse::<Ticket>(), Err(TicketError::WrongLength(3))));
+    }
+}
