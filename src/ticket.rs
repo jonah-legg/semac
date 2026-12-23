@@ -50,3 +50,5 @@ impl fmt::Display for TicketError {
         }
     }
 }
+
+impl std::error::Error for TicketError {}
