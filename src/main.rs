@@ -1,5 +1,7 @@
 mod cli;
 
+use std::process::ExitCode;
+
 use clap::Parser;
 use cli::{Cli, Commands, RoomCommands};
 
@@ -9,7 +11,7 @@ pub mod create;
 #[path = "commands/room/join.rs"]
 pub mod join;
 
-fn main() {
+fn main() -> ExitCode {
     let args = Cli::parse();
 
     match args.command {
@@ -17,7 +19,10 @@ fn main() {
             RoomCommands::Create => {
                 match create::run() {
                     Ok(_) => (),
-                    Err(e) => eprintln!("{e}")
+                    Err(e) => {
+                        eprintln!("{e}");
+                        return ExitCode::FAILURE;
+                    }
                 }
             }
             RoomCommands::Join { key } => {
@@ -25,4 +30,5 @@ fn main() {
             }
         },
     }
+    return ExitCode::SUCCESS;
 }
